@@ -1,5 +1,8 @@
 # OpenAI Responses with Sign in with ChatGPT (SIWC) Reference Sample
 
+> **Warning: For demonstration purposes only. Do not use as-is in production.**
+> This prototype is a minimal proof of concept created to show how Sign in with ChatGPT (SIWC) can be wired into `OpenAI.Responses.ResponsesClient` and Microsoft Agent Framework without framework changes. It is **not production-ready**: among other simplifications, it stores OAuth tokens in plain JSON on disk without OS secret-store encryption, omits full multi-account and failure-recovery hardening, and targets OpenAI's preview SIWC protocol. Follow OpenAI's [SIWC documentation](https://developers.openai.com/siwc/token-sharing-open-source) and [sign-in-with-chatgpt-devkit](https://github.com/openai/sign-in-with-chatgpt-devkit) security guidance before shipping any real integration.
+
 Minimal self-contained .NET console prototype demonstrating how to authenticate `OpenAI.Responses.ResponsesClient` and Microsoft Agent Framework (`AIAgent`) with a user's ChatGPT subscription using OpenAI's official [Sign in with ChatGPT (SIWC) open-source flow](https://developers.openai.com/siwc/token-sharing-open-source), without modifying `Microsoft.Extensions.AI.OpenAI` or `Microsoft.Agents.AI.OpenAI`.
 
 ## What this demonstrates

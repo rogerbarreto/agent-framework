@@ -1,5 +1,8 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
+// WARNING: FOR DEMONSTRATION PURPOSES ONLY. DO NOT USE AS-IS IN PRODUCTION.
+// Minimal adapter illustrating how to bridge OpenAI's preview SIWC Responses API constraints onto IChatClient.
+
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.AI;
 

@@ -1,5 +1,10 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
+// WARNING: FOR DEMONSTRATION PURPOSES ONLY. DO NOT USE AS-IS IN PRODUCTION.
+// This minimal prototype omits production security hardening (including OS-backed credential encryption,
+// multi-account isolation, CSP/origin hardening, and full error recovery). Use only as a starting reference
+// alongside OpenAI's official SIWC docs and openai/sign-in-with-chatgpt-devkit.
+
 using System.ClientModel;
 using System.ClientModel.Primitives;
 using System.Diagnostics;

@@ -1,7 +1,9 @@
 ﻿// Copyright (c) Microsoft. All rights reserved.
 
-// Minimal reference sample showing how to authenticate OpenAI.Responses.ResponsesClient and Microsoft Agent Framework
-// with a ChatGPT subscription using OpenAI's Sign in with ChatGPT (SIWC) open-source OAuth flow.
+// WARNING: FOR DEMONSTRATION PURPOSES ONLY. DO NOT USE AS-IS IN PRODUCTION.
+// This minimal proof of concept demonstrates how to wire OpenAI's Sign in with ChatGPT (SIWC) open-source OAuth flow
+// into OpenAI.Responses.ResponsesClient and Microsoft Agent Framework without framework changes.
+// It stores tokens in plain JSON without OS secret-store encryption and omits production security/recovery hardening.
 
 using System.ClientModel.Primitives;
 using Agent_With_OpenAIResponses_SignInWithChatGPT;
