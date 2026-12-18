@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Agent Framework + GPT-Live (WebRTC)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; max-width: 1100px; margin: 1.5rem auto; padding: 0 1rem; color: #1b1b1b; }
+    .bar { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; margin-bottom: 1rem; }
+    button { padding: 0.55rem 1rem; border-radius: 6px; border: 1px solid #bbb; cursor: pointer; font-weight: 600; }
+    button.primary { background: #0f6cbd; color: #fff; border-color: #0f6cbd; }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .meta { font-size: 0.88rem; color: #555; margin-bottom: 1rem; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    .panel { border: 1px solid #ddd; border-radius: 8px; padding: 0.75rem; background: #fafafa; }
+    .panel h3 { margin: 0 0 0.5rem; font-size: 0.95rem; }
+    .log { height: 320px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace; font-size: 0.82rem; white-space: pre-wrap; }
+    video { width: 240px; border-radius: 6px; background: #111; display: none; }
+    .user { color: #0f6cbd; }
+    .assistant { color: #107c10; }
+    .bridge { color: #8a2be2; }
+  </style>
+</head>
+<body>
+  <h1>Microsoft Agent Framework + GPT-Live 1.2 (WebRTC + Sideband Delegation)</h1>
+  <div id="configMeta" class="meta">Loading server configuration...</div>
+
+  <div class="bar">
+    <button id="startBtn" class="primary">Start Live Session</button>
+    <button id="cameraBtn" disabled>Share Camera (H.264)</button>
+    <button id="stopBtn" disabled>End Session</button>
+    <select id="voiceSelect">
+      <option value="marin" selected>Voice: marin</option>
+      <option value="alloy">Voice: alloy</option>
+      <option value="bossa">Voice: bossa</option>
+      <option value="yomna">Voice: yomna</option>
+    </select>
+    <span id="statusText">Idle</span>
+  </div>
+
+  <div class="bar">
+    <audio id="remoteAudio" autoplay controls></audio>
+    <video id="localVideo" autoplay muted playsinline></video>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h3>Live Captions (Full-Duplex WebRTC Data Channel)</h3>
+      <div id="transcriptLog" class="log"></div>
+    </div>
+    <div class="panel">
+      <h3>Agent Framework Sideband Bridge &amp; Events</h3>
+      <div id="bridgeLog" class="log"></div>
+    </div>
+  </div>
+
+  <script>
+    const startBtn = document.getElementById("startBtn");
+    const cameraBtn = document.getElementById("cameraBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const voiceSelect = document.getElementById("voiceSelect");
+    const statusText = document.getElementById("statusText");
+    const remoteAudio = document.getElementById("remoteAudio");
+    const localVideo = document.getElementById("localVideo");
+    const transcriptLog = document.getElementById("transcriptLog");
+    const bridgeLog = document.getElementById("bridgeLog");
+
+    let pc = null;
+    let dataChannel = null;
+    let micStream = null;
+    let videoTransceiver = null;
+    let cameraTrack = null;
+    let sse = null;
+
+    fetch("/api/live/config")
+      .then(r => r.json())
+      .then(c => {
+        document.getElementById("configMeta").textContent =
+          `Endpoint: ${c.endpoint} | Live: ${c.liveDeployment} | AF Backend: ${c.delegationDeployment} | Auth: ${c.authMode}`;
+      });
+
+    function appendLine(container, text, cls) {
+      const div = document.createElement("div");
+      if (cls) div.className = cls;
+      div.textContent = text;
+      container.appendChild(div);
+      container.scrollTop = container.scrollHeight;
+    }
+
+    function sendContextThinking(text) {
+      if (dataChannel && dataChannel.readyState === "open") {
+        dataChannel.send(JSON.stringify({
+          type: "session.thinking.append",
+          event_id: crypto.randomUUID(),
+          delegation_id: null,
+          content: text,
+        }));
+      }
+    }
+
+    function cleanup() {
+      if (sse) { sse.close(); sse = null; }
+      if (cameraTrack) { cameraTrack.stop(); cameraTrack = null; }
+      localVideo.srcObject = null;
+      localVideo.style.display = "none";
+      if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+      if (dataChannel) { dataChannel.close(); dataChannel = null; }
+      if (pc) { pc.close(); pc = null; }
+      videoTransceiver = null;
+      remoteAudio.srcObject = null;
+      startBtn.disabled = false;
+      cameraBtn.disabled = true;
+      cameraBtn.textContent = "Share Camera (H.264)";
+      stopBtn.disabled = true;
+    }
+
+    startBtn.addEventListener("click", async () => {
+      startBtn.disabled = true;
+      statusText.textContent = "Connecting...";
+      try {
+        pc = new RTCPeerConnection();
+        pc.addEventListener("track", (evt) => {
+          remoteAudio.srcObject = new MediaStream([evt.track]);
+          remoteAudio.play().catch(() => {});
+        });
+
+        micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        for (const track of micStream.getAudioTracks()) {
+          pc.addTrack(track, micStream);
+        }
+
+        // Negotiate sendonly H.264 video transceiver upfront so camera can be toggled mid-call.
+        videoTransceiver = pc.addTransceiver("video", { direction: "sendonly" });
+        dataChannel = pc.createDataChannel("oai-events");
+
+        dataChannel.addEventListener("message", ({ data }) => {
+          const evt = JSON.parse(data);
+          if (evt.type === "session.started") {
+            statusText.textContent = `Connected (${evt.session.id})`;
+            cameraBtn.disabled = false;
+            stopBtn.disabled = false;
+            appendLine(bridgeLog, `[WebRTC] session.started (${evt.session.id})`);
+          } else if (evt.type === "session.input_transcript.delta") {
+            appendLine(transcriptLog, `Caller: ${evt.delta}`, "user");
+          } else if (evt.type === "session.output_transcript.delta") {
+            appendLine(transcriptLog, `Assistant: ${evt.delta}`, "assistant");
+          } else if (evt.type === "session.closed") {
+            appendLine(bridgeLog, `[WebRTC] session.closed (reason=${evt.reason})`);
+            statusText.textContent = "Closed";
+            cleanup();
+          } else if (evt.type === "error") {
+            appendLine(bridgeLog, `[WebRTC Error] ${JSON.stringify(evt)}`);
+          }
+        });
+
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        if (pc.iceGatheringState !== "complete") {
+          await new Promise((resolve) => {
+            const timeout = setTimeout(resolve, 5000);
+            pc.addEventListener("icegatheringstatechange", () => {
+              if (pc.iceGatheringState === "complete") { clearTimeout(timeout); resolve(); }
+            });
+          });
+        }
+
+        const resp = await fetch("/api/live/session", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sdp: pc.localDescription.sdp, voice: voiceSelect.value }),
+        });
+        if (!resp.ok) {
+          throw new Error(await resp.text());
+        }
+
+        const { sessionId, answerSdp } = await resp.json();
+        await pc.setRemoteDescription({ type: "answer", sdp: answerSdp });
+
+        sse = new EventSource(`/api/live/sessions/${encodeURIComponent(sessionId)}/events`);
+        sse.onmessage = (e) => {
+          try {
+            const parsed = JSON.parse(e.data);
+            appendLine(bridgeLog, parsed.message, "bridge");
+          } catch {
+            appendLine(bridgeLog, e.data, "bridge");
+          }
+        };
+      } catch (err) {
+        statusText.textContent = `Error: ${err.message}`;
+        appendLine(bridgeLog, `[Client Error] ${err.message}`);
+        cleanup();
+      }
+    });
+
+    cameraBtn.addEventListener("click", async () => {
+      if (!videoTransceiver) return;
+      if (cameraTrack) {
+        cameraTrack.stop();
+        cameraTrack = null;
+        await videoTransceiver.sender.replaceTrack(null);
+        localVideo.srcObject = null;
+        localVideo.style.display = "none";
+        cameraBtn.textContent = "Share Camera (H.264)";
+        sendContextThinking("The caller stopped sharing the camera. Treat earlier views as history.");
+        return;
+      }
+
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      cameraTrack = stream.getVideoTracks()[0];
+      await videoTransceiver.sender.replaceTrack(cameraTrack);
+      localVideo.srcObject = stream;
+      localVideo.style.display = "block";
+      cameraBtn.textContent = "Stop Camera";
+      sendContextThinking("The caller started sharing their live camera.");
+    });
+
+    stopBtn.addEventListener("click", () => {
+      if (dataChannel && dataChannel.readyState === "open") {
+        statusText.textContent = "Closing...";
+        dataChannel.send(JSON.stringify({ type: "session.close", event_id: crypto.randomUUID() }));
+        setTimeout(() => cleanup(), 5000);
+      } else {
+        cleanup();
+      }
+    });
+  </script>
+</body>
+</html>
